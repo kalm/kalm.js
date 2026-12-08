@@ -66,6 +66,7 @@ export const routines = {
   manual,
   realtime,
   tick,
+  manual,
 };
 
 export default {
