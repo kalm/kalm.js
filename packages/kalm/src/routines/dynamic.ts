@@ -1,8 +1,15 @@
+/** Returns the byte size of binary payloads. Other payload types are not counted towards the threshold. */
+function _sizeOf(packet: unknown): number {
+  if (ArrayBuffer.isView(packet)) return packet.byteLength;
+  if (packet instanceof ArrayBuffer) return packet.byteLength;
+  return 0;
+}
+
 export function dynamic({
   maxInterval,
   maxPackets = Infinity,
-  maxBytes = Infinity,
-}: { maxInterval: number, maxPackets?: number, maxBytes?: number }): KalmRoutine {
+  threshold = Infinity,
+}: { maxInterval: number, maxPackets?: number, threshold?: number }): KalmRoutine {
   if (maxInterval < 1) {
     throw new Error(`Unable to set millisecond value of ${maxInterval}. Must be above or equal to 1`);
   }
@@ -22,27 +29,12 @@ export function dynamic({
       totalBytes = 0;
     }
 
-    function _add(packet: Buffer) {
-      if (maxBytes !== Infinity) {
-        if (typeof packet.length === 'number') totalBytes += packet.length;
-        else totalBytes += JSON.stringify(packet).length;
-      }
+    function add(packet: unknown): void {
       numPackets++;
-    }
+      totalBytes += _sizeOf(packet);
 
-    function add(packet: Buffer) {
-      if (packet.length > maxBytes) {
-        throw new Error(`Cannot send packet of size ${packet.length} while maximum bytes per frame is ${maxBytes}`);
-      }
-
-      if (packet.length + totalBytes >= maxBytes) {
-        _step();
-        _add(packet);
-        return;
-      }
-
-      if (numPackets >= maxPackets - 1) {
-        _add(packet);
+      // The packet is already queued by the client, so flushing now includes it in the frame
+      if (numPackets >= maxPackets || totalBytes >= threshold) {
         _step();
         return;
       }
@@ -50,10 +42,13 @@ export function dynamic({
       if (timer === null) {
         timer = setTimeout(_step, maxInterval);
       }
-
-      _add(packet);
     }
 
-    return { add, flush: _step, size: () => numPackets };
+    function stop(): void {
+      clearTimeout(timer);
+      timer = null;
+    }
+
+    return { add, flush: _step, size: () => numPackets, stop };
   };
 }

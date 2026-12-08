@@ -1,5 +1,5 @@
 import net from 'node:net';
-import path from 'node:path';
+import fs from 'node:fs';
 
 interface IPCSocket extends net.Socket {
   server?: {
@@ -18,28 +18,55 @@ type IPCConfig = {
   path?: string
 };
 
-function isValidPathSyntax(filePath) {
-  try {
-    path.parse(filePath);
-    return true;
-  }
-  catch (e) {
-    return e;
-  }
-}
+// Windows only supports named pipes, which live in a dedicated namespace
+const defaultPath = (typeof process === 'object' && process.platform === 'win32') ? '\\\\?\\pipe\\app.socket-' : '/tmp/app.socket-';
 
-export default function ipc({ socketTimeout = 30000, path = '/tmp/app.socket-' }: IPCConfig = {}): KalmTransport {
+export default function ipc({ socketTimeout = 30000, path: socketPath = defaultPath }: IPCConfig = {}): KalmTransport {
   if (typeof window !== 'undefined') throw new Error('Cannot use IPC from the browser');
+  if (typeof socketPath !== 'string' || socketPath === '') throw new Error(`Invalid IPC location, path must be a non-empty string: ${socketPath}`);
 
   return function socket(params: ClientConfig, emitter: NodeJS.EventEmitter): Socket {
     let listener: net.Server;
+    const location = `${socketPath}${params.port}`;
 
-    if (isValidPathSyntax(path + params.port) !== true) throw new Error(`Invalid IPC location, path is not resolvable: ${path + params.port}`);
+    /**
+     * A socket file left behind by a crashed process makes listen fail with EADDRINUSE.
+     * If nothing answers on it, it is stale: remove it and try again (once).
+     */
+    function _recoverStaleSocket(originalError: Error): void {
+      const probe = net.connect(location);
+      probe.on('connect', () => {
+        probe.destroy();
+        emitter.emit('error', originalError);
+      });
+      probe.on('error', (probeError: NodeJS.ErrnoException) => {
+        if (probeError.code !== 'ECONNREFUSED') {
+          emitter.emit('error', originalError);
+          return;
+        }
+        try {
+          fs.unlinkSync(location);
+        }
+        catch (unlinkError) {
+          emitter.emit('error', unlinkError);
+          return;
+        }
+        listener.listen(location);
+      });
+    }
 
     function bind(): void {
+      let retried = false;
       listener = net.createServer(soc => emitter.emit('socket', soc));
-      listener.on('error', err => emitter.emit('error', err));
-      listener.listen(path + params.port, () => emitter.emit('ready'));
+      listener.on('error', (err: NodeJS.ErrnoException) => {
+        if (err.code === 'EADDRINUSE' && !retried) {
+          retried = true;
+          _recoverStaleSocket(err);
+          return;
+        }
+        emitter.emit('error', err);
+      });
+      listener.listen(location, () => emitter.emit('ready'));
     }
 
     function remote(handle: IPCSocket): Remote {
@@ -57,10 +84,12 @@ export default function ipc({ socketTimeout = 30000, path = '/tmp/app.socket-' }
     }
 
     function connect(handle: IPCSocket): IPCSocket {
-      const connection: net.Socket = handle || net.connect(`${path}${params.port}`);
+      const connection: net.Socket = handle || net.connect(location);
       let buffer = '';
-      connection.on('data', (req) => {
-        buffer += req.toString();
+      // Decodes as utf8 at the stream level, so multi-byte characters split across chunks are not corrupted
+      connection.setEncoding('utf8');
+      connection.on('data', (req: string) => {
+        buffer += req;
         const chunks = buffer.split('\n\n');
         if (buffer.substring(buffer.length - 2) !== '\n\n') {
           buffer = chunks[chunks.length - 1];
@@ -71,13 +100,22 @@ export default function ipc({ socketTimeout = 30000, path = '/tmp/app.socket-' }
         }
 
         for (let i = 0; i < chunks.length; i++) {
-          if (chunks[i] !== '') emitter.emit('frame', { body: JSON.parse(chunks[i]), payloadBytes: req.length });
+          if (chunks[i] === '') continue;
+          let body: RawFrame;
+          try {
+            body = JSON.parse(chunks[i]);
+          }
+          catch (err) {
+            emitter.emit('error', new Error(`Unable to parse frame: ${err.message}`));
+            continue;
+          }
+          emitter.emit('frame', { body, payloadBytes: Buffer.byteLength(req) });
         }
       });
       connection.on('error', err => emitter.emit('error', err));
       connection.on('connect', () => emitter.emit('connect'));
       connection.on('close', () => emitter.emit('disconnected'));
-      connection.setTimeout(socketTimeout, () => disconnect(handle));
+      connection.setTimeout(socketTimeout, () => disconnect(connection));
       return connection;
     }
 

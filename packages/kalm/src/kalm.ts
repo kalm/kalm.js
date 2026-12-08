@@ -2,10 +2,12 @@ import { Client } from './components/client.ts';
 import { Server } from './components/server.ts';
 
 import { dynamic } from './routines/dynamic.ts';
+import { manual } from './routines/manual.ts';
 import { realtime } from './routines/realtime.ts';
 import { tick } from './routines/tick.ts';
 
 import { EventEmitter } from './utils/events.ts';
+import { uniqueLabel } from './utils/label.ts';
 
 const defaults: ServerConfig = {
   host: '127.0.0.1',
@@ -14,8 +16,6 @@ const defaults: ServerConfig = {
   routine: realtime(),
   transport: null,
 };
-
-const uniqueLabel = () => Math.random().toString(36).substring(7);
 
 function validateOptions(options: ServerConfig): void {
   if (options.transport === null || options.transport === undefined) {
@@ -34,11 +34,13 @@ function validateOptions(options: ServerConfig): void {
   if (options.port && !isNaN(options.port)) options.port = +options.port;
 
   if (options.routine) {
-    if (typeof options.transport !== 'function') {
+    if (typeof options.routine !== 'function') {
       throw new Error(`Routine is not a function (${options.routine}), see: https://github.com/kalm/kalm.js#documentation`);
     }
     const testChannel = options.routine({}, () => 0);
-    if (!testChannel.add) {
+    // Releases any timer or registration the probe queue may hold
+    if (testChannel && typeof testChannel.stop === 'function') testChannel.stop();
+    if (!testChannel || !testChannel.add) {
       throw new Error('Routine is not valid, it may not have been invoked, see: https://github.com/kalm/kalm.js#documentation');
     }
   }
@@ -61,6 +63,7 @@ export function connect(options: ClientConfig): Client {
 
 export const routines = {
   dynamic,
+  manual,
   realtime,
   tick,
 };

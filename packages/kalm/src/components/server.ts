@@ -1,5 +1,6 @@
 import { log } from '../utils/logger.ts';
 import { EventEmitter } from '../utils/events.ts';
+import { uniqueLabel } from '../utils/label.ts';
 import { Client } from './client.ts';
 
 export function Server(params: ClientConfig, emitter: EventEmitter): Server {
@@ -30,7 +31,7 @@ export function Server(params: ClientConfig, emitter: EventEmitter): Server {
       host: origin.host,
       isServer: true,
       port: origin.port,
-      label: `${params.label}.${Math.random().toString(36).substring(7)}`,
+      label: `${params.label}.${uniqueLabel()}`,
       server: {
         broadcast,
         connections,

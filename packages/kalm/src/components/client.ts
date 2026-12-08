@@ -2,7 +2,8 @@ import { EventEmitter } from '../utils/events.ts';
 import { log } from '../utils/logger.ts';
 
 export function Client(params: ClientConfig, emitter: EventEmitter, socket?: any): Client {
-  let connected = 1;
+  // Sockets handed over by a server are already connected and will not emit a 'connect' event
+  let connected = params.isServer ? 2 : 1;
 
   type Channel = {
     name: string
@@ -10,7 +11,8 @@ export function Client(params: ClientConfig, emitter: EventEmitter, socket?: any
     handlers: ((packet: any, context: Context) => void)[]
   };
 
-  const channels: { [channel: string]: Channel } = {};
+  // Prototype-less, so that channel names like "constructor" or "__proto__" can't resolve to inherited properties
+  const channels: { [channel: string]: Channel } = Object.create(null);
   const routine = params.routine(params, _wrap);
   const transport: Socket = params.transport(params, emitter);
   let instance = null;
@@ -88,27 +90,31 @@ export function Client(params: ClientConfig, emitter: EventEmitter, socket?: any
 
   function _handleDisconnect() {
     connected = 0;
+    if (typeof routine.stop === 'function') routine.stop();
     log(`lost connection to ${params.host}:${params.port}`);
     // Gives a change for other internal listeners to run their business logic
     setTimeout(() => emitter.emit('disconnect'), 0);
   }
 
   function write(channelName: string, message: Serializable): void {
+    // The routine receives the original message, so that binary payload sizes can be measured
+    const original = message;
     if (params.json !== true) {
       message = [...message as Uint8Array];
     }
 
     _resolveChannel(channelName).packets.push(message);
-    routine.add(message);
+    routine.add(original);
   }
 
   function destroy(): void {
     routine.flush();
+    if (typeof routine.stop === 'function') routine.stop();
     if (connected > 1) setTimeout(() => transport.disconnect(socket), 0);
   }
 
   function subscribe(channelName: string, handler: (msg: any, context: Context) => void): void {
-    if (!handler || typeof handler !== 'function') throw new Error(`Subscribe handler is not a function: ${handler.toString()}`);
+    if (!handler || typeof handler !== 'function') throw new Error(`Subscribe handler is not a function: ${String(handler)}`);
     _resolveChannel(channelName).handlers.push(handler);
   }
 

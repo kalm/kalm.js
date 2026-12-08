@@ -27,9 +27,10 @@ An IPC transport for the [Kalm](https://github.com/kalm/kalm.js) framework.
     /** The maximum idle time for the connection before it hangs up (default: 30000) */
     socketTimeout: 30000,
     /** The prefix to use for file handler location. Final handler is ${path + port}
-        Ex: '/tmp/app.socket-9001' for Mac and Linux or 'C:\Windows\Temp\app.socket-9001' on Windows
+        Ex: '/tmp/app.socket-9001' for Mac and Linux or '\\?\pipe\app.socket-9001' on Windows.
+        Stale socket files left behind by a crashed process are removed automatically when the server starts.
     */
-    path: '/tmp/app.socket-'
+    path: '/tmp/app.socket-' // default on Windows: '\\?\pipe\app.socket-'
 }
 ```
 

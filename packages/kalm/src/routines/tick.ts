@@ -3,11 +3,15 @@ export function tick({ hz, seed = 0 }: { hz: number, seed?: number }): KalmRouti
     throw new Error(`Unable to set Hertz value of ${hz}. Must be between 0.1e13 and 1000`);
   }
 
+  const interval = Math.max(1, Math.round(1000 / hz));
+
   return function queue(params: object, routineEmitter: (frameId: number) => any): Queue {
     const adjustedTime = seed ? Date.now() - seed : 0;
-    let frameId = Math.floor(adjustedTime / (1000 / hz)) % 0xffffffff;
+    // Waits until the next tick boundary relative to the seed, so that seeded servers emit in sync
+    const delay = (interval - (adjustedTime % interval)) % interval;
+    let frameId = Math.ceil(adjustedTime / interval) % 0x100000000;
 
-    let timer: ReturnType<typeof setTimeout> = setTimeout(_init, adjustedTime % Math.round(1000 / hz));
+    let timer: ReturnType<typeof setTimeout> = setTimeout(_init, delay);
     let numPackets = 0;
 
     function _step(): void {
@@ -18,7 +22,7 @@ export function tick({ hz, seed = 0 }: { hz: number, seed?: number }): KalmRouti
 
     function _init(): void {
       clearTimeout(timer);
-      timer = setInterval(_step, Math.round(1000 / hz));
+      timer = setInterval(_step, interval);
       _step();
     }
 
@@ -26,6 +30,12 @@ export function tick({ hz, seed = 0 }: { hz: number, seed?: number }): KalmRouti
       numPackets++;
     }
 
-    return { add, flush: _step, size: () => numPackets };
+    function stop(): void {
+      clearTimeout(timer);
+      clearInterval(timer);
+      timer = null;
+    }
+
+    return { add, flush: _step, size: () => numPackets, stop };
   };
 }

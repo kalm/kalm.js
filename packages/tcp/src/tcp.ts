@@ -9,9 +9,10 @@ interface TCPSocket extends net.Socket {
 
 interface TCPConfig {
   socketTimeout?: number
+  reusePort?: boolean
 }
 
-export default function tcp({ socketTimeout = 30000 }: TCPConfig = {}): KalmTransport {
+export default function tcp({ socketTimeout = 30000, reusePort = false }: TCPConfig = {}): KalmTransport {
   if (typeof window !== 'undefined') throw new Error('Cannot use TCP from the browser');
 
   return function socket(params: ClientConfig, emitter: NodeJS.EventEmitter): Socket {
@@ -20,7 +21,7 @@ export default function tcp({ socketTimeout = 30000 }: TCPConfig = {}): KalmTran
     function bind(): void {
       listener = net.createServer(soc => emitter.emit('socket', soc));
       listener.on('error', err => emitter.emit('error', err));
-      listener.listen(params.port, () => emitter.emit('ready'));
+      listener.listen({ port: params.port, host: params.host, reusePort }, () => emitter.emit('ready'));
     }
 
     function remote(handle?: TCPSocket): Remote {
@@ -40,8 +41,10 @@ export default function tcp({ socketTimeout = 30000 }: TCPConfig = {}): KalmTran
     function connect(handle: TCPSocket): TCPSocket {
       const connection: net.Socket = handle || net.connect(params.port, params.host);
       let buffer = '';
-      connection.on('data', (req) => {
-        buffer += req.toString();
+      // Decodes as utf8 at the stream level, so multi-byte characters split across chunks are not corrupted
+      connection.setEncoding('utf8');
+      connection.on('data', (req: string) => {
+        buffer += req;
         const chunks = buffer.split('\n\n');
         if (buffer.substring(buffer.length - 2) !== '\n\n') {
           buffer = chunks[chunks.length - 1];
@@ -52,13 +55,22 @@ export default function tcp({ socketTimeout = 30000 }: TCPConfig = {}): KalmTran
         }
 
         for (let i = 0; i < chunks.length; i++) {
-          if (chunks[i] !== '') emitter.emit('frame', { body: JSON.parse(chunks[i]), payloadBytes: req.length });
+          if (chunks[i] === '') continue;
+          let body: RawFrame;
+          try {
+            body = JSON.parse(chunks[i]);
+          }
+          catch (err) {
+            emitter.emit('error', new Error(`Unable to parse frame: ${err.message}`));
+            continue;
+          }
+          emitter.emit('frame', { body, payloadBytes: Buffer.byteLength(req) });
         }
       });
       connection.on('error', err => emitter.emit('error', err));
       connection.on('connect', () => emitter.emit('connect'));
       connection.on('close', () => emitter.emit('disconnected'));
-      connection.setTimeout(socketTimeout, () => disconnect(handle));
+      connection.setTimeout(socketTimeout, () => disconnect(connection));
       return connection as TCPSocket;
     }
 

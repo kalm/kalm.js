@@ -4,23 +4,43 @@ type UDPSocketHandle = {
   socket: dgram.Socket
   port: number
   host: string
-  _timer?: number
+  _timer?: ReturnType<typeof setInterval>
   _isActive?: boolean
+  /** Whether the socket was created by this handle (client side) rather than shared with the server listener */
+  _owned?: boolean
+  _closed?: boolean
 };
 
 type UDPConfig = {
   type?: dgram.SocketType
   localAddr?: string
   reuseAddr?: boolean
+  reusePort?: boolean
   socketTimeout?: number
 };
 
-export default function udp({ type = 'udp4', localAddr = '127.0.0.1', reuseAddr = false, socketTimeout = 30000 }: UDPConfig = {}): KalmTransport {
+type CacheEntry = {
+  client: Client
+  handle: UDPSocketHandle
+  data: Buffer[]
+};
+
+function _parse(data: Buffer, emitter: { emit: (evt: string, payload: any) => any }): RawFrame | undefined {
+  try {
+    return JSON.parse(data.toString());
+  }
+  catch (err) {
+    emitter.emit('error', new Error(`Unable to parse frame: ${err.message}`));
+    return undefined;
+  }
+}
+
+export default function udp({ type = 'udp4', localAddr, reuseAddr = false, reusePort = false, socketTimeout = 30000 }: UDPConfig = {}): KalmTransport {
   if (typeof window !== 'undefined') throw new Error('Cannot use UDP from the browser');
 
   return function socket(params: ClientConfig, emitter: NodeJS.EventEmitter): Socket {
     let listener: dgram.Socket;
-    const clientCache = {};
+    let clientCache: { [key: string]: CacheEntry } = Object.create(null);
 
     // Appends client instance and message queue
     function addClient(client: Client): void {
@@ -29,17 +49,25 @@ export default function udp({ type = 'udp4', localAddr = '127.0.0.1', reuseAddr 
 
       // Client connection - skip
       if (local.host === params.host && local.port === params.port) return;
+      if (!clientCache[key]) return;
       clientCache[key].client = client;
+
+      // Forgets the peer once its client goes away, so that a new connection from the same address can be made
+      client.on('disconnected', () => {
+        if (clientCache[key] && clientCache[key].client === client) delete clientCache[key];
+      });
 
       setImmediate(() => emitFrames(key));
     }
 
     function emitFrames(key) {
-      if (clientCache[key].client) {
-        for (let i = 0; i < clientCache[key].data.length; i++) {
-          clientCache[key].client.emit('frame', { body: JSON.parse(clientCache[key].data[i].toString()), payloadBytes: clientCache[key].data[i].length });
+      const entry = clientCache[key];
+      if (entry && entry.client) {
+        for (let i = 0; i < entry.data.length; i++) {
+          const body = _parse(entry.data[i], entry.client);
+          if (body !== undefined) entry.client.emit('frame', { body, payloadBytes: entry.data[i].length });
         }
-        clientCache[key].data.length = 0;
+        entry.data.length = 0;
       }
     }
 
@@ -51,48 +79,76 @@ export default function udp({ type = 'udp4', localAddr = '127.0.0.1', reuseAddr 
     }
 
     function send(handle: UDPSocketHandle, payload: RawFrame | string): void {
+      if (!handle) return;
       const payloadBytes = JSON.stringify(payload);
       if (Buffer.byteLength(payloadBytes, 'utf-8') >= 16384) {
         emitter.emit('error', new Error(`UDP Cannot send packets larger than 16384 bytes, tried to send ${Buffer.byteLength(payloadBytes, 'utf-8')} bytes`));
         return;
       }
-      if (handle && handle.socket) {
+      if (handle.socket) {
         handle.socket.send(payloadBytes, handle.port, handle.host);
       }
       handle._isActive = true;
     }
 
     function stop(): void {
-      listener.close();
-      listener = null;
+      for (const key in clientCache) {
+        if (clientCache[key].handle) clearInterval(clientCache[key].handle._timer);
+      }
+      clientCache = Object.create(null);
+      if (listener) {
+        listener.close();
+        listener = null;
+      }
     }
 
     function disconnect(handle?: UDPSocketHandle): void {
-      if (handle && handle._timer) clearInterval(handle._timer);
-      if (handle && handle.socket) handle.socket = null;
+      if (handle) {
+        if (handle._closed) return;
+        handle._closed = true;
+        clearInterval(handle._timer);
+        // Only close sockets created for this handle, server-side handles share the server's listener
+        if (handle._owned && handle.socket) {
+          try {
+            handle.socket.close();
+          }
+          catch {
+            // Socket was already closed
+          }
+        }
+        handle.socket = null;
+      }
       setImmediate(() => emitter.emit('disconnected'));
     }
 
     function connect(handle?: UDPSocketHandle): UDPSocketHandle {
-      if (handle) return handle;
+      if (handle) {
+        // Server-side handle: activity is tracked by the server listener in `resolveClient`
+        handle._isActive = true;
+        handle._timer = setInterval(() => checkTimeout(handle), socketTimeout);
+        return handle;
+      }
       const connection = dgram.createSocket(type as dgram.SocketType) as dgram.Socket & { _parent: UDPSocketHandle };
 
       connection.on('error', err => emitter.emit('error', err));
       connection.on('message', (req) => {
-        emitter.emit('frame', { body: JSON.parse(req.toString()), payloadBytes: req.length });
         connection._parent._isActive = true;
+        const body = _parse(req, emitter);
+        if (body !== undefined) emitter.emit('frame', { body, payloadBytes: req.length });
       });
-      connection.bind(null, localAddr);
+      // Without a localAddr, binds on all interfaces so that non-loopback hosts can be reached
+      connection.bind(0, localAddr);
 
-      const res = {
+      const res: UDPSocketHandle = {
         host: params.host,
         port: params.port,
         socket: connection,
         _timer: null,
         _isActive: false,
+        _owned: true,
       };
 
-      res.socket._parent = res;
+      connection._parent = res;
 
       setImmediate(() => emitter.emit('connect'));
 
@@ -102,23 +158,24 @@ export default function udp({ type = 'udp4', localAddr = '127.0.0.1', reuseAddr 
     }
 
     function resolveClient(origin, data) {
-      const handle: UDPSocketHandle = {
-        host: origin.address,
-        port: origin.port,
-        socket: listener,
-      };
-
       const key = `${origin.address}:${origin.port}`;
 
       if (!clientCache[key]) {
+        const handle: UDPSocketHandle = {
+          host: origin.address,
+          port: origin.port,
+          socket: listener,
+        };
         clientCache[key] = {
           client: null,
+          handle,
           data: [],
         };
         emitter.emit('socket', handle);
       }
 
       if (data) {
+        clientCache[key].handle._isActive = true;
         clientCache[key].data.push(data);
         setImmediate(() => emitFrames(key));
       }
@@ -134,10 +191,10 @@ export default function udp({ type = 'udp4', localAddr = '127.0.0.1', reuseAddr 
     }
 
     function bind(): void {
-      listener = dgram.createSocket({ type: type as dgram.SocketType, reuseAddr });
+      listener = dgram.createSocket({ type: type as dgram.SocketType, reuseAddr, reusePort });
       listener.on('message', (data, origin) => resolveClient(origin, data));
       listener.on('error', err => emitter.emit('error', err));
-      listener.bind(params.port, localAddr);
+      listener.bind(params.port, localAddr || params.host);
       setImmediate(() => emitter.emit('ready'));
     }
 

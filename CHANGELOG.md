@@ -9,11 +9,34 @@ commit [#](https://github.com/kalm/kalm.js/commits)
 - Updated bundling output to ES modules.
 - Bumped engine requirements to Node 22.
 - Changed the default host from 0.0.0.0 to 127.0.0.1 for [security reasons](https://superuser.com/a/949429).
+- Renamed the `dynamic` routine's `maxBytes` option to `threshold`. It now triggers an emit once reached (instead of acting as a hard cap) and only counts binary payloads (Buffer, Uint8Array, ArrayBuffer...).
+- The TCP transport now binds to the `host` option instead of all interfaces.
+- The UDP transport's `localAddr` no longer defaults to 127.0.0.1: clients bind to all interfaces and servers bind to `host`.
 
 ### New features
 
 - Added WebTransport support through the `@kalm/webtransport` module. This is experimental and uses a 3rd party module for the server side (node:quic is still unstable at the time of publishing).
-- 
+- Routines can expose an optional `stop` method to release their timers when a client is destroyed or disconnected.
+- Added a `reusePort` option to the TCP, UDP and WebSocket transports, to let multiple processes listen on the same port (Node 22.12+, platform dependent).
+- The IPC transport removes stale socket files on startup and uses named pipes by default on Windows.
+
+### Bug fixes
+
+- Malformed frames no longer crash the process; they emit an `error` event instead.
+- Channel names matching `Object.prototype` properties (ex: `toString`) no longer crash clients.
+- Server-side clients are now properly disconnected on `destroy` and `server.stop()`.
+- Fixed routine timers leaking on connect/listen validation and after clients are destroyed.
+- Fixed the `dynamic` routine leaving a packet unsent when reaching its bytes threshold.
+- Fixed routine validation checking the transport instead of the routine.
+- Exported the `manual` routine, which can now flush multiple clients (ex: all of a server's clients).
+- Fixed `off`/`removeListener` not removing listeners. `on`, `once` and `off` now return the emitter.
+- Fixed TCP and IPC idle timeouts not disconnecting outgoing clients.
+- Fixed multi-byte characters split across TCP/IPC chunks being corrupted.
+- Fixed the WebSocket transport leaking an interval per connection, crashing on a null handle and double-serializing queued messages.
+- Fixed secure WebSocket servers, and remote address detection for WebSocket clients.
+- Fixed UDP server-side clients never timing out, UDP client sockets never being closed, and `stop()` crashing on unbound servers.
+- Fixed the WebTransport transport: writer locking, message framing, `ready` event and secret validation.
+- Fixed generated labels occasionally being empty, and seeded `tick` routines starting off-boundary.
 
 
 ## [v8.2.1] - 2026-01-29

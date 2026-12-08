@@ -10,12 +10,15 @@ type WebTransportConfig = {
 
 type WSHandle = {
   socket: WebTransportBidirectionalStream
+  _writer?: WritableStreamDefaultWriter
   _timer?: ReturnType<typeof setTimeout>
   _isActive?: boolean
   _isKilled?: boolean
 };
 
 export default function ws({ cert, key, secret, socketTimeout = 30000, serverCertificateHashes = [] }: WebTransportConfig): KalmTransport {
+  const encoder = new TextEncoder();
+
   return function socket(params: ClientConfig, emitter: NodeJS.EventEmitter): Socket {
     let listener: Http3Server;
 
@@ -23,7 +26,7 @@ export default function ws({ cert, key, secret, socketTimeout = 30000, serverCer
       if (typeof window !== 'undefined') throw new Error('Cannot create a WebTransport server from the browser');
       if (!cert) throw new Error('Missing cert to create a secure WebTransport server');
       if (!key) throw new Error('Missing key to create a secure WebTransport server');
-      if (!key) throw new Error('Missing secret to create a secure WebTransport server');
+      if (!secret) throw new Error('Missing secret to create a secure WebTransport server');
 
       const webtransport = await import('@fails-components/webtransport');
 
@@ -37,7 +40,13 @@ export default function ws({ cert, key, secret, socketTimeout = 30000, serverCer
 
       });
       listener.startServer();
+      setTimeout(() => emitter.emit('ready'), 1);
 
+      // Accepts sessions in the background, so that `bind` (and the `ready` event) does not wait for the server to stop
+      _acceptSessions();
+    }
+
+    async function _acceptSessions(): Promise<void> {
       try {
         const sessionStream = await listener.sessionStream('/');
         const sessionReader = sessionStream.getReader();
@@ -66,19 +75,16 @@ export default function ws({ cert, key, secret, socketTimeout = 30000, serverCer
       catch (err) {
         emitter.emit('error', err);
       }
-
-      setTimeout(() => emitter.emit('ready'), 1);
     }
 
     function send(handle: WSHandle, payload: RawFrame | string): void {
-      const writer = handle.socket?.writable.getWriter();
-      if (writer) {
-        const encoded = (new TextEncoder()).encode(JSON.stringify(payload));
-        encoded.forEach((chunk) => {
-          writer.write(chunk);
-        });
-        handle._isActive = true;
-      }
+      if (!handle || !handle.socket) return;
+      // A stream can only have one writer at a time: acquire it once and reuse it
+      if (!handle._writer) handle._writer = handle.socket.writable.getWriter();
+      // Frames are delimited, as the stream can split or merge writes
+      const encoded = encoder.encode(`${JSON.stringify(payload)}\n\n`);
+      handle._writer.write(encoded).catch(err => emitter.emit('error', err));
+      handle._isActive = true;
     }
 
     function stop(): void {
@@ -93,6 +99,9 @@ export default function ws({ cert, key, secret, socketTimeout = 30000, serverCer
       connection._isActive = true;
 
       const reader = connection.socket.readable.getReader();
+      // One decoder per stream, in streaming mode, so multi-byte characters split across chunks are preserved
+      const decoder = new TextDecoder('utf-8');
+      let buffer = '';
 
       reader.closed.catch((err: any) => emitter.emit('error', err));
 
@@ -103,10 +112,24 @@ export default function ws({ cert, key, secret, socketTimeout = 30000, serverCer
         }
 
         console.log('got value!', value);
-        const decoded = (new TextDecoder('utf-8')).decode(value, { stream: false });
-
         // value is a Uint8Array.
-        emitter.emit('frame', { body: JSON.parse(decoded), payloadBytes: decoded.length });
+        buffer += decoder.decode(value, { stream: true });
+        const chunks = buffer.split('\n\n');
+        // The last chunk is either empty or an incomplete frame
+        buffer = chunks.pop();
+
+        for (let i = 0; i < chunks.length; i++) {
+          if (chunks[i] === '') continue;
+          let body: RawFrame;
+          try {
+            body = JSON.parse(chunks[i]);
+          }
+          catch (err) {
+            emitter.emit('error', new Error(`Unable to parse frame: ${err.message}`));
+            continue;
+          }
+          emitter.emit('frame', { body, payloadBytes: chunks[i].length });
+        }
         connection._isActive = true;
       }
 

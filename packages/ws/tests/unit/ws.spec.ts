@@ -38,15 +38,15 @@ describe('ws transport', () => {
         assert.deepStrictEqual(
           socket.remote({
             headers: { 'x-forwarded-for': '127.0.0.1' },
-            connection: { remotePort: 3000 },
+            _remote: { host: '10.0.0.1', port: 3000 },
           }),
           { host: '127.0.0.1', port: 3000 },
         );
       });
 
-      it('should return handle\'s values from connection', () => {
+      it('should return handle\'s values from the upgrade request', () => {
         assert.deepStrictEqual(
-          socket.remote({ connection: { remoteAddress: '127.0.0.1', remotePort: 3000 } }),
+          socket.remote({ _remote: { host: '127.0.0.1', port: 3000 } }),
           { host: '127.0.0.1', port: 3000 },
         );
       });

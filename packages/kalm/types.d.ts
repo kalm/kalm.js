@@ -64,6 +64,8 @@ interface Queue {
   add: (packet: any) => void
   size: () => number
   flush: () => void
+  /** Optional: releases timers and resources held by the queue. Called when the client is destroyed or disconnected */
+  stop?: () => void
 }
 
 interface KalmTransport {
@@ -130,8 +132,8 @@ type DynamicConfig = {
   maxInterval: number
   /** Maximum number of messages in the queue */
   maxPackets?: number
-  /** Maximum number of total bytes in the queue across all messages */
-  maxBytes?: number
+  /** Number of buffered bytes that triggers an emit, counted across binary messages (Buffer, Uint8Array, ArrayBuffer...). Other message types are not counted */
+  threshold?: number
 };
 
 type RealtimeConfig = {
@@ -255,7 +257,7 @@ declare module 'kalm' {
     tick: (config: TickConfig) => KalmRoutine
     /**
          * Emits buffered messages when one of three conditions is met:
-         * either the maximum time interval between emits, the maximum number of buffered messages or buffered bytes is reached.
+         * either the maximum time interval between emits, the maximum number of buffered messages or the buffered bytes threshold is reached.
          */
     dynamic: (config: DynamicConfig) => KalmRoutine
     /**
