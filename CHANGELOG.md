@@ -1,6 +1,6 @@
 # Changelog
 
-## [v9.0.0] - 2026-04-06
+## [v9.0.0] - 2026-12-08
 
 commit [#](https://github.com/kalm/kalm.js/commits)
 
@@ -32,6 +32,7 @@ commit [#](https://github.com/kalm/kalm.js/commits)
 - Fixed routine timers leaking on connect/listen validation and after clients are destroyed.
 - Fixed the `dynamic` routine leaving a packet unsent when reaching its bytes threshold.
 - Fixed routine validation checking the transport instead of the routine.
+- Fixed the `realtime` routine configuration object, which was defined at the wrong level.
 - Exported the `manual` routine, which can now flush multiple clients (ex: all of a server's clients).
 - Fixed `off`/`removeListener` not removing listeners. `on`, `once` and `off` now return the emitter.
 - Fixed TCP and IPC idle timeouts not disconnecting outgoing clients.
