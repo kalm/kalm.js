@@ -11,10 +11,14 @@ commit [#](https://github.com/kalm/kalm.js/commits)
 - Changed the default host from 0.0.0.0 to 127.0.0.1 for [security reasons](https://superuser.com/a/949429).
 - Renamed the `dynamic` routine's `maxBytes` option to `threshold`. It now triggers an emit once reached (instead of acting as a hard cap) and only counts binary payloads (Buffer, Uint8Array, ArrayBuffer...).
 - The TCP transport now binds to the `host` option instead of all interfaces.
+- Binary mode (`json: false`) now sends messages as base64 strings instead of arrays of numbers, reducing payload sizes by ~2.7x. Older peers can't decode them; legacy number arrays are still accepted when receiving.
+- `payloadBytes` now reports the frame's size in bytes (excluding delimiters) for every transport, instead of the network chunk size (TCP, IPC) or the string length (WebSocket, WebTransport).
 - The UDP transport's `localAddr` no longer defaults to 127.0.0.1: clients bind to all interfaces and servers bind to `host`.
 
 ### New features
 
+- TCP, IPC and WebTransport parse incoming frames in linear time: large frames split across many chunks are no longer re-scanned on every chunk.
+- The `tick` routine no longer builds frames on idle ticks.
 - Added WebTransport support through the `@kalm/webtransport` module. This is experimental and uses a 3rd party module for the server side (node:quic is still unstable at the time of publishing).
 - Routines can expose an optional `stop` method to release their timers when a client is destroyed or disconnected.
 - Added a `reusePort` option to the TCP, UDP and WebSocket transports, to let multiple processes listen on the same port (Node 22.12+, platform dependent).

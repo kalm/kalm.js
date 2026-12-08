@@ -12,7 +12,8 @@
     "test:integration": "node --experimental-strip-types --test --test-force-exit tests/integration/**/*.spec.ts",
     "build": "npm run build --workspaces --if-present",
     "clean": "npm run clean --workspaces --if-present",
-    "bench": "node ./scripts/benchmarks/index.ts"
+    "bench": "node ./scripts/benchmarks/index.ts",
+    "prepare": "husky"
   },
   "funding": {
     "type": "Open Collective",
@@ -20,27 +21,21 @@
   },
   "repository": {
     "type": "git",
-    "url": "ssh://git@github.com/kalm/kalm.js.git",
-    "directory": "packages/kalm"
+    "url": "git+https://github.com/kalm/kalm.js.git"
   },
   "author": "frederic charette <fredericcharette@gmail.com>",
   "license": "Apache-2.0",
   "bugs": {
-    "url": "https://github.com/kalm/kalm-js/issues"
+    "url": "https://github.com/kalm/kalm.js/issues"
   },
   "homepage": "https://kalm.js.org",
   "contributors": [
     "frederic charette <fredericcharette@gmail.com>"
   ],
-  "typings": "./types.d.ts",
+  "typings": "./packages/kalm/types.d.ts",
   "workspaces": [
     "packages/*"
   ],
-  "husky": {
-    "hooks": {
-      "pre-commit": "npm run lint"
-    }
-  },
   "overrides": {
     "typescript-eslint": {
       "typescript": "^6.0.0"

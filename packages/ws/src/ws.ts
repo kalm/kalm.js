@@ -18,6 +18,23 @@ type WSHandle = WebSocket & {
   _isActive?: boolean
 };
 
+/** Counts the utf8 bytes of a string without allocating (browser compatible, unlike Buffer.byteLength) */
+function utf8Length(str: string): number {
+  let bytes = str.length;
+  for (let i = 0; i < str.length; i++) {
+    const code = str.charCodeAt(i);
+    if (code < 0x80) continue;
+    if (code < 0x800) bytes += 1;
+    else if (code >= 0xd800 && code <= 0xdbff && i + 1 < str.length) {
+      // Surrogate pair: 4 bytes for 2 UTF-16 code units
+      bytes += 2;
+      i++;
+    }
+    else bytes += 2;
+  }
+  return bytes;
+}
+
 export default function ws({ cert, key, secure, socketTimeout = 30000, reusePort = false }: WSConfig = {}): KalmTransport {
   return function socket(params: ClientConfig, emitter: NodeJS.EventEmitter): Socket {
     let listener;
@@ -76,9 +93,10 @@ export default function ws({ cert, key, secure, socketTimeout = 30000, reusePort
       if (httpServer) httpServer.close();
     }
 
-    function _decode(evt): string {
+    function _decode(evt): { text: string, bytes: number } {
       const raw = (evt && evt.data !== undefined) ? evt.data : evt;
-      return typeof raw === 'string' ? raw : new TextDecoder().decode(raw);
+      if (typeof raw === 'string') return { text: raw, bytes: utf8Length(raw) };
+      return { text: new TextDecoder().decode(raw), bytes: raw.byteLength };
     }
 
     function connect(handle?: WSHandle): WSHandle {
@@ -91,17 +109,17 @@ export default function ws({ cert, key, secure, socketTimeout = 30000, reusePort
       connection._isActive = false;
       connection[evtType]('message', (evt) => {
         connection._isActive = true;
-        let decoded: string;
+        let decoded: { text: string, bytes: number };
         let body: RawFrame;
         try {
           decoded = _decode(evt);
-          body = JSON.parse(decoded);
+          body = JSON.parse(decoded.text);
         }
         catch (err) {
           emitter.emit('error', new Error(`Unable to parse frame: ${err.message}`));
           return;
         }
-        emitter.emit('frame', { body, payloadBytes: decoded.length });
+        emitter.emit('frame', { body, payloadBytes: decoded.bytes });
       });
       connection[evtType]('error', err => emitter.emit('error', err));
       connection[evtType]('close', () => {

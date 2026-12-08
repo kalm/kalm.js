@@ -1,5 +1,6 @@
 import { EventEmitter } from '../utils/events.ts';
 import { log } from '../utils/logger.ts';
+import { decodeBinary, encodeBinary, toBytes } from '../utils/binary.ts';
 
 export function Client(params: ClientConfig, emitter: EventEmitter, socket?: any): Client {
   // Sockets handed over by a server are already connected and will not emit a 'connect' event
@@ -70,7 +71,7 @@ export function Client(params: ClientConfig, emitter: EventEmitter, socket?: any
         frame.channels[channelName].forEach((packet, messageIndex) => {
           if (channelName in channels) {
             channels[channelName].handlers.forEach(handler => handler(
-              (params.json ? packet : new Uint8Array(packet)),
+              (params.json ? packet : decodeBinary(packet)),
               {
                 client: instance,
                 frame: {
@@ -92,7 +93,7 @@ export function Client(params: ClientConfig, emitter: EventEmitter, socket?: any
     connected = 0;
     if (typeof routine.stop === 'function') routine.stop();
     log(`lost connection to ${params.host}:${params.port}`);
-    // Gives a change for other internal listeners to run their business logic
+    // Gives a chance for other internal listeners to run their business logic
     setTimeout(() => emitter.emit('disconnect'), 0);
   }
 
@@ -100,7 +101,7 @@ export function Client(params: ClientConfig, emitter: EventEmitter, socket?: any
     // The routine receives the original message, so that binary payload sizes can be measured
     const original = message;
     if (params.json !== true) {
-      message = [...message as Uint8Array];
+      message = encodeBinary(toBytes(message));
     }
 
     _resolveChannel(channelName).packets.push(message);

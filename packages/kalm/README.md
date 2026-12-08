@@ -15,14 +15,14 @@
 - Flexible and extensible, create your own transports and buffering strategies
 - Can be used between servers or in the **browser**
 - Lower resource footprint and **better throughput** than plain sockets
-- **Zero dependencies** and can be bundled down to ~5kb!
+- **Zero dependencies** and can be bundled down to ~5kb (gzipped)!
 
 
 ## Performance
 
 <img align="center" alt="perf" src="https://kalm.js.org/images/v8_perf.png" />
 
-The performance gain comes from buffering packets before sending them- eventually sending batches instead of individual packets. The more traffic getting processed, the better the improvement. Many strategies are offered as routines. You can read more about the packet buffering algorithm [here](https://en.wikipedia.org/wiki/Nagle%27s_algorithm)
+The performance gain comes from buffering packets before sending them, eventually sending batches instead of individual packets. The more traffic getting processed, the better the improvement. Many strategies are offered as routines. You can read more about the packet buffering algorithm [here](https://en.wikipedia.org/wiki/Nagle%27s_algorithm)
 
 ## Install
 
@@ -30,9 +30,9 @@ Install the core package
 
 `npm install kalm`
 
-Install the transport layer ('tcp' for example)
+Install a transport layer ('ws' for example, as used below)
 
-`npm install @kalm/tcp`
+`npm install @kalm/ws`
 
 ## Usage
 
@@ -52,8 +52,8 @@ const server = listen({
 server.on('connection', (client) => {
   client.subscribe('channel1', (body, context) => {
     // When receiving messages from this client on "channel1"
-    console.log(body) //
-    console.log(context) //
+    console.log(body); // The message, as sent by the client
+    console.log(context); // { client, frame: { channel, id, messageIndex, payloadBytes, payloadMessages } }
   });
 
   // Sends a message to all clients on "channel2"
@@ -78,8 +78,8 @@ const client = connect({
 client.on('connect', () => {
   client.subscribe('channel1', (body, context) => {
     // When receiving messages from the server on "channel1"
-    console.log(body); // 
-    console.log(context); //
+    console.log(body); // The message, as sent by the server
+    console.log(context); // { client, frame: { channel, id, messageIndex, payloadBytes, payloadMessages } }
   });
 
   // Sends a message to the server on "channel2"
@@ -94,6 +94,7 @@ To see working implementations, check out our [examples](https://github.com/kalm
 - [Binary packet compression](https://github.com/kalm/kalm.js/tree/master/examples/binary_compression)
 - [Basic Typescript usage](https://github.com/kalm/kalm.js/tree/master/examples/typescript_websocket)
 - [WebTransport usage](https://github.com/kalm/kalm.js/tree/master/examples/typescript_webtransport)
+- [Manual routine](https://github.com/kalm/kalm.js/tree/master/examples/manual_routine)
 
 ## Documentation
 
@@ -115,33 +116,38 @@ To see working implementations, check out our [examples](https://github.com/kalm
 
 Kalm uses the `NODE_DEBUG` environment variable. Just include `kalm` in your value.
 
-Example: 
+Example:
 
 `NODE_DEBUG=net,kalm node myApp.js`
 
+In the browser, set `window.DEBUG = 'kalm'` before creating clients.
+
 ## Events
 
-Kalm **servers** offer events to track when packets are processed by routines or when a raw frame is received.
+Kalm **servers** emit the following events:
 
 | Server Event | Payload | Description |
 | --- | --- | --- |
-| `error` | Error | (server, client) Emits on errors. |
-| `ready` | void | (server) Indicates that the server is now actively listening for new connections |
-| `connection` | [Client](./types.d.ts#L90) | (server) Indicates that a client has successfully connected |
+| `error` | Error | Emits on non-fatal errors. |
+| `ready` | void | Indicates that the server is now actively listening for new connections |
+| `connection` | [Client](https://github.com/kalm/kalm.js/blob/master/packages/kalm/types.d.ts#L183) | Indicates that a client has successfully connected |
 
-Kalm **clients** offer events to track when packets are processed by routines or when a raw frame is received.
+Kalm **clients** (including the ones created by a server for each connection) emit the following events:
 
 | Client Event | Payload | Description |
 | --- | --- | --- |
-| `error` | Error | (server, client) Emits on errors. |
-| `connect` | void | (client) Indicates that a client has successfully connected |
-| `disconnect` | void | (client) Indicates that a client has disconnected |
-| `frame` | { body: Partial<[RawFrame](./types.d.ts#L189)>, payloadBytes: number } | (client) Triggered when receiving payloads, can be used to intercept messages from non-kalm counterparts. |
+| `error` | Error | Emits on non-fatal errors, ex: a malformed frame. |
+| `connect` | void | Indicates that the client has successfully connected |
+| `disconnect` | void | Indicates that the client has disconnected |
+| `frame` | { body: [RawFrame](https://github.com/kalm/kalm.js/blob/master/packages/kalm/types.d.ts#L93), payloadBytes: number } | Triggered when a frame is received, before its messages are dispatched to subscribers. `payloadBytes` is the size of the frame in bytes. Can be used to intercept messages from non-kalm counterparts. |
 
 ## Testing
 
-`npm test`
+The integration tests and benchmarks run against the built packages, so build them first:
 
+`npm run build`
+
+`npm test`
 
 `npm run bench`
 
@@ -150,7 +156,7 @@ Kalm **clients** offer events to track when packets are processed by routines or
 
 ### Code Contributors
 
-This project exists thanks to all the people who contribute. [[Contribute](CONTRIBUTING.md)].
+This project exists thanks to all the people who contribute. [[Contribute](https://github.com/kalm/kalm.js/blob/master/CONTRIBUTING.md)].
 
 <a href="https://github.com/kalm/kalm.js/graphs/contributors"><img src="https://opencollective.com/kalm/contributors.svg?width=890&button=false" /></a>
 
@@ -158,4 +164,4 @@ If you think of something that you want, [open an issue](//github.com/kalm/kalm.
 
 ## License 
 
-[Apache 2.0](LICENSE) 2026 Frederic Charette
+[Apache 2.0](https://github.com/kalm/kalm.js/blob/master/LICENSE) 2026 Frederic Charette

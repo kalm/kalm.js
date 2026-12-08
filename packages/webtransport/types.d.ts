@@ -1,5 +1,5 @@
 declare module '@kalm/webtransport' {
-  interface WSConfig {
+  interface WebTransportConfig {
     /** The certificate file content for a secure socket connection */
     cert?: string
     /** The private key file content for a secure socket connection */
@@ -13,5 +13,5 @@ declare module '@kalm/webtransport' {
   /**
      * Creates a WebTransport transport
      */
-  export default function webtransport(config?: WSConfig): (config?: WSConfig) => any;
+  export default function webtransport(config?: WebTransportConfig): (config?: WebTransportConfig) => any;
 }

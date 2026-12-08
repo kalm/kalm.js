@@ -3,9 +3,9 @@ interface ClientConfig {
   label?: string
   /** The buffering strategy to use for sending messages */
   routine?: KalmRoutine
-  /** Wether messages are JSON objects or Buffers. (default: true) */
+  /** Whether messages are JSON values (true) or binary payloads like Buffers or Uint8Arrays (false). (default: true) */
   json?: boolean
-  /** The transport protocol to use. You'll need to install it seperatly ex: @kalm/tcp */
+  /** The transport protocol to use. You'll need to install it separately, ex: @kalm/tcp */
   transport?: KalmTransport
   /** The port to connect to */
   port?: number
@@ -24,9 +24,9 @@ interface ServerConfig {
   label?: string
   /** The buffering strategy to use for sending messages */
   routine?: KalmRoutine
-  /** Wether messages are JSON objects or Buffers. (default: true) */
+  /** Whether messages are JSON values (true) or binary payloads like Buffers or Uint8Arrays (false). (default: true) */
   json?: boolean
-  /** The transport protocol to use. You'll need to install it seperatly ex: @kalm/tcp */
+  /** The transport protocol to use. You'll need to install it separately, ex: @kalm/tcp */
   transport?: KalmTransport
   /** The port to listen on */
   port?: number
@@ -93,7 +93,7 @@ interface Socket {
 type RawFrame = {
   /** The id of the frame, these are integers cycling from 0 to 0xffffffff */
   frameId: number
-  /** The list of channels and their received messages, still as Buffers of bytes */
+  /** The list of channels and their received messages, as parsed JSON (or base64 strings when `json` is false) */
   channels: { [channelName: string]: Buffer[] }
 };
 
@@ -112,7 +112,7 @@ type Frame = {
   channel: string | number
   /** The id of the frame, these are integers cycling from 0 to 0xffffffff */
   id: number
-  /** The position of the message ion the frame */
+  /** The position of the message in the frame */
   messageIndex: number
   /** The number of bytes in the frame */
   payloadBytes: number
@@ -137,13 +137,13 @@ type DynamicConfig = {
 };
 
 type RealtimeConfig = {
-  /** Option to defer the execution of the emit until the next UV cycle. Can prevent blocking of the execution thread */
-  deferred: boolean
+  /** Option to defer the execution of the emit until the next UV cycle. Can prevent blocking of the execution thread (default: false) */
+  deferred?: boolean
 };
 
 /**
  * A socket server instance. When a server receives a request from an initiating
- * client, it creates a matching client instance on it's end, building it's connection pool.
+ * client, it creates a matching client instance on its end, building its connection pool.
  */
 interface Server {
   /**
@@ -240,7 +240,7 @@ interface Client {
 
 declare module 'kalm' {
   /**
-     * Starts a server instance that listens for incomming connections
+     * Starts a server instance that listens for incoming connections
      */
   export const listen: (config: ServerConfig) => Server;
   /**
@@ -261,9 +261,9 @@ declare module 'kalm' {
          */
     dynamic: (config: DynamicConfig) => KalmRoutine
     /**
-         * Emits messages immediatly as they enter the queue, no buffering
+         * Emits messages immediately as they enter the queue, no buffering
          */
-    realtime: () => KalmRoutine
+    realtime: (config?: RealtimeConfig) => KalmRoutine
     /**
          * Does not emit messages, but exposes a `flush` method to do so manually.
          */

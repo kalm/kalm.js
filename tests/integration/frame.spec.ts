@@ -34,7 +34,7 @@ describe('Frame', () => {
             channel: 'test',
             id: 0,
             messageIndex: 0,
-            payloadBytes: 51,
+            payloadBytes: 49, // The frame's JSON, without the '\n\n' delimiter
             payloadMessages: 1,
           },
         });

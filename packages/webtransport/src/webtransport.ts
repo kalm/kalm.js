@@ -8,7 +8,7 @@ type WebTransportConfig = {
   serverCertificateHashes?: { algorithm: 'sha-256' | string, value: any }[]
 };
 
-type WSHandle = {
+type WebTransportHandle = {
   socket: WebTransportBidirectionalStream
   _writer?: WritableStreamDefaultWriter
   _timer?: ReturnType<typeof setTimeout>
@@ -16,7 +16,61 @@ type WSHandle = {
   _isKilled?: boolean
 };
 
-export default function ws({ cert, key, secret, socketTimeout = 30000, serverCertificateHashes = [] }: WebTransportConfig): KalmTransport {
+/** Counts the utf8 bytes of a string without allocating (browser compatible, unlike Buffer.byteLength) */
+function utf8Length(str: string): number {
+  let bytes = str.length;
+  for (let i = 0; i < str.length; i++) {
+    const code = str.charCodeAt(i);
+    if (code < 0x80) continue;
+    if (code < 0x800) bytes += 1;
+    else if (code >= 0xd800 && code <= 0xdbff && i + 1 < str.length) {
+      // Surrogate pair: 4 bytes for 2 UTF-16 code units
+      bytes += 2;
+      i++;
+    }
+    else bytes += 2;
+  }
+  return bytes;
+}
+
+/**
+ * Splits a utf8 stream into '\n\n'-delimited frames.
+ * Only new chunks are scanned, and partial frames are joined once complete, so large frames are processed in linear time.
+ */
+function createFrameParser(onFrame: (frame: string) => void): (chunk: string) => void {
+  const pending: string[] = [];
+
+  function complete(lastPart: string): void {
+    let frame = lastPart;
+    if (pending.length > 0) {
+      pending.push(lastPart);
+      frame = pending.join('');
+      pending.length = 0;
+    }
+    if (frame !== '') onFrame(frame);
+  }
+
+  return function parse(chunk: string): void {
+    let start = 0;
+    // The delimiter may be split across two chunks
+    if (chunk[0] === '\n' && pending.length > 0 && pending[pending.length - 1].endsWith('\n')) {
+      const last = pending.pop();
+      complete(last.substring(0, last.length - 1));
+      start = 1;
+    }
+
+    let end = chunk.indexOf('\n\n', start);
+    while (end !== -1) {
+      complete(chunk.substring(start, end));
+      start = end + 2;
+      end = chunk.indexOf('\n\n', start);
+    }
+
+    if (start < chunk.length) pending.push(start === 0 ? chunk : chunk.substring(start));
+  };
+}
+
+export default function webtransport({ cert, key, secret, socketTimeout = 30000, serverCertificateHashes = [] }: WebTransportConfig): KalmTransport {
   const encoder = new TextEncoder();
 
   return function socket(params: ClientConfig, emitter: NodeJS.EventEmitter): Socket {
@@ -77,7 +131,7 @@ export default function ws({ cert, key, secret, socketTimeout = 30000, serverCer
       }
     }
 
-    function send(handle: WSHandle, payload: RawFrame | string): void {
+    function send(handle: WebTransportHandle, payload: RawFrame | string): void {
       if (!handle || !handle.socket) return;
       // A stream can only have one writer at a time: acquire it once and reuse it
       if (!handle._writer) handle._writer = handle.socket.writable.getWriter();
@@ -94,14 +148,24 @@ export default function ws({ cert, key, secret, socketTimeout = 30000, serverCer
       }
     }
 
-    async function _addSocketListeners(connection: WSHandle) {
+    async function _addSocketListeners(connection: WebTransportHandle) {
       emitter.emit('connect');
       connection._isActive = true;
 
       const reader = connection.socket.readable.getReader();
       // One decoder per stream, in streaming mode, so multi-byte characters split across chunks are preserved
       const decoder = new TextDecoder('utf-8');
-      let buffer = '';
+      const parse = createFrameParser((frame) => {
+        let body: RawFrame;
+        try {
+          body = JSON.parse(frame);
+        }
+        catch (err) {
+          emitter.emit('error', new Error(`Unable to parse frame: ${err.message}`));
+          return;
+        }
+        emitter.emit('frame', { body, payloadBytes: utf8Length(frame) });
+      });
 
       reader.closed.catch((err: any) => emitter.emit('error', err));
 
@@ -113,31 +177,15 @@ export default function ws({ cert, key, secret, socketTimeout = 30000, serverCer
 
         console.log('got value!', value);
         // value is a Uint8Array.
-        buffer += decoder.decode(value, { stream: true });
-        const chunks = buffer.split('\n\n');
-        // The last chunk is either empty or an incomplete frame
-        buffer = chunks.pop();
-
-        for (let i = 0; i < chunks.length; i++) {
-          if (chunks[i] === '') continue;
-          let body: RawFrame;
-          try {
-            body = JSON.parse(chunks[i]);
-          }
-          catch (err) {
-            emitter.emit('error', new Error(`Unable to parse frame: ${err.message}`));
-            continue;
-          }
-          emitter.emit('frame', { body, payloadBytes: chunks[i].length });
-        }
+        parse(decoder.decode(value, { stream: true }));
         connection._isActive = true;
       }
 
       emitter.emit('disconnected');
     }
 
-    function connect(handle?: WSHandle): WSHandle {
-      const connection: WSHandle = {
+    function connect(handle?: WebTransportHandle): WebTransportHandle {
+      const connection: WebTransportHandle = {
         socket: null,
         _isActive: false,
       };
@@ -159,7 +207,7 @@ export default function ws({ cert, key, secret, socketTimeout = 30000, serverCer
       return connection;
     }
 
-    function checkTimeout(handle: WSHandle) {
+    function checkTimeout(handle: WebTransportHandle) {
       if (!handle._isActive) {
         disconnect(handle);
       }
@@ -168,7 +216,7 @@ export default function ws({ cert, key, secret, socketTimeout = 30000, serverCer
       }
     }
 
-    function remote(/* handle: WSHandle */): Remote {
+    function remote(/* handle: WebTransportHandle */): Remote {
       return {
         host: null,
         port: null,

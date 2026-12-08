@@ -19,7 +19,8 @@
   },
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/kalm/kalm-js.git"
+    "url": "git+https://github.com/kalm/kalm.js.git",
+    "directory": "packages/ipc"
   },
   "keywords": [
     "framework",
@@ -34,7 +35,7 @@
   "license": "Apache-2.0",
   "typings": "./types.d.ts",
   "bugs": {
-    "url": "https://github.com/kalm/kalm-js/issues"
+    "url": "https://github.com/kalm/kalm.js/issues"
   },
   "homepage": "https://kalm.js.org",
   "contributors": [

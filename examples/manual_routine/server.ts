@@ -6,7 +6,7 @@ import ws from '@kalm/ws';
  * It is bound to local IP 127.0.0.1 and listens on port 3938.
  *
  * The manual routine needs to be constructed first in order to get access to the `flush` method.
- * This can be an option if you have a seperate system to manage server ticks.
+ * This can be an option if you have a separate system to manage server ticks.
  */
 const { flush, queue } = routines.manual();
 

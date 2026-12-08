@@ -1,9 +1,12 @@
-export function realtime(): KalmRoutine {
-  return function queue(params: { deferred: boolean } = { deferred: false }, routineEmitter: (frameId: number) => any): Queue {
+// The whole config defaults to {}, and `deferred` to false, so `realtime()` and `realtime({})` are equivalent
+export function realtime({
+  deferred = false,
+}: RealtimeConfig = {}): KalmRoutine {
+  return function queue(params: object, routineEmitter: (frameId: number) => any): Queue {
     let frameId = 0;
 
     function add(): void {
-      if (params.deferred == true) {
+      if (deferred) {
         setTimeout(_step, 0);
       }
       else {

@@ -1,6 +1,6 @@
 export function tick({ hz, seed = 0 }: { hz: number, seed?: number }): KalmRoutine {
   if (hz <= 0 || hz > 1000) {
-    throw new Error(`Unable to set Hertz value of ${hz}. Must be between 0.1e13 and 1000`);
+    throw new Error(`Unable to set Hertz value of ${hz}. Must be above 0 and at most 1000`);
   }
 
   const interval = Math.max(1, Math.round(1000 / hz));
@@ -15,7 +15,8 @@ export function tick({ hz, seed = 0 }: { hz: number, seed?: number }): KalmRouti
     let numPackets = 0;
 
     function _step(): void {
-      routineEmitter(frameId);
+      // Idle ticks skip the emit, but still advance the frame id to stay in sync with the clock
+      if (numPackets > 0) routineEmitter(frameId);
       numPackets = 0;
       if (++frameId > 0xffffffff) frameId = 0;
     }
