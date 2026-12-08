@@ -26,6 +26,7 @@ export function Server(params: ClientConfig, emitter: EventEmitter): Server {
   function handleConnection(handle) {
     const origin: Remote = socket.remote(handle);
 
+    const clientEmitter = new EventEmitter();
     const client = Client({
       ...params,
       host: origin.host,
@@ -38,20 +39,20 @@ export function Server(params: ClientConfig, emitter: EventEmitter): Server {
         label: params.label,
         stop,
       },
-    }, new EventEmitter(), handle);
+    }, clientEmitter, handle);
 
     connections.push(client);
     emitter.emit('connection', client);
     log(`connection from ${origin.host}:${origin.port}`);
 
-    client.on('disconnected', () => {
+    clientEmitter._onInternal('disconnected', () => {
       const clientIndex = connections.findIndex(o => o == client);
       if (clientIndex > -1) connections.splice(clientIndex, 1);
     });
   }
 
-  emitter.on('socket', handleConnection);
-  emitter.on('error', _handleError);
+  emitter._onInternal('socket', handleConnection);
+  emitter._onInternal('error', _handleError);
   log(`listening on ${params.host}:${params.port}`);
   socket.bind();
 

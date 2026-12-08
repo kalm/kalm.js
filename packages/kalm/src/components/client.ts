@@ -2,6 +2,16 @@ import { EventEmitter } from '../utils/events.ts';
 import { log } from '../utils/logger.ts';
 import { decodeBinary, encodeBinary, toBytes } from '../utils/binary.ts';
 
+/** Channel names are object keys on the wire: numbers and their string form are the same channel */
+function _channelKey(channelName: string | number): string {
+  return (typeof channelName === 'string') ? channelName : String(channelName);
+}
+
+/** Whether a key is ordered as an array index by Object.keys */
+function _isArrayIndex(key: string): boolean {
+  return /^(?:0|[1-9]\d*)$/.test(key) && +key < 4294967295;
+}
+
 export function Client(params: ClientConfig, emitter: EventEmitter, socket?: any): Client {
   // Sockets handed over by a server are already connected and will not emit a 'connect' event
   let connected = params.isServer ? 2 : 1;
@@ -12,8 +22,9 @@ export function Client(params: ClientConfig, emitter: EventEmitter, socket?: any
     handlers: ((packet: any, context: Context) => void)[]
   };
 
-  // Prototype-less, so that channel names like "constructor" or "__proto__" can't resolve to inherited properties
-  const channels: { [channel: string]: Channel } = Object.create(null);
+  // A Map, so that channel names like "constructor" or "__proto__" can't resolve to inherited properties,
+  // while keeping fast lookups and allocation-free iteration (prototype-less objects are slow, dictionary-mode objects)
+  const channels: Map<string, Channel> = new Map();
   const routine = params.routine(params, _wrap);
   const transport: Socket = params.transport(params, emitter);
   let instance = null;
@@ -22,36 +33,47 @@ export function Client(params: ClientConfig, emitter: EventEmitter, socket?: any
   const local: Remote = (params.isServer) ? { host: params.host, port: params.port } : null;
 
   function _resolveChannel(channelName: string): Channel {
-    if (!(channelName in channels)) {
-      channels[channelName] = {
+    let channel = channels.get(channelName);
+    if (channel === undefined) {
+      channel = {
         name: channelName,
         packets: [],
         handlers: [],
       };
+      channels.set(channelName, channel);
     }
-    return channels[channelName];
+    return channel;
   }
 
-  function getChannels() {
-    return Object.keys(channels);
+  function getChannels(): string[] {
+    // Same order as Object.keys on the former channels object: array indexes first, in ascending order, then insertion order
+    const indexes: string[] = [];
+    const names: string[] = [];
+    for (const channelName of channels.keys()) {
+      if (_isArrayIndex(channelName)) indexes.push(channelName);
+      else names.push(channelName);
+    }
+    if (indexes.length === 0) return names;
+    indexes.sort((a, b) => +a - +b);
+    return indexes.concat(names);
   }
 
   function _wrap(frameId: number): void {
+    // Channels are added in insertion order, and the payload object puts array indexes first: the frame's keys keep the same order
     const payload = { frameId, channels: {} };
     let hasPackets = false;
-    for (const channelName in channels) {
-      if (channels[channelName].packets.length > 0) {
+    for (const channel of channels.values()) {
+      if (channel.packets.length > 0) {
         hasPackets = true;
-        payload.channels[channelName] = channels[channelName].packets;
+        payload.channels[channel.name] = channel.packets;
       }
     }
 
     if (hasPackets) {
       transport.send(socket, payload);
-    }
-
-    for (const channelName in channels) {
-      channels[channelName].packets.length = 0;
+      for (const channel of channels.values()) {
+        channel.packets.length = 0;
+      }
     }
   }
 
@@ -66,26 +88,42 @@ export function Client(params: ClientConfig, emitter: EventEmitter, socket?: any
 
   function _handleRequest(frameEvent: { body: RawFrame, payloadBytes: number }): void {
     const frame = frameEvent.body;
-    if (frame && frame.channels) {
-      Object.keys(frame.channels).forEach((channelName) => {
-        frame.channels[channelName].forEach((packet, messageIndex) => {
-          if (channelName in channels) {
-            channels[channelName].handlers.forEach(handler => handler(
-              (params.json ? packet : decodeBinary(packet)),
-              {
-                client: instance,
-                frame: {
-                  channel: channelName,
-                  id: frame.frameId,
-                  messageIndex,
-                  payloadBytes: frameEvent.payloadBytes,
-                  payloadMessages: frame.channels[channelName].length,
-                },
+    if (!frame || !frame.channels) return;
+    const channelNames = Object.keys(frame.channels);
+    for (let c = 0; c < channelNames.length; c++) {
+      const channelName = channelNames[c];
+      // Handlers can only (un)subscribe while one of them runs, so a channel without subscription can be skipped whole
+      if (!channels.has(channelName)) continue;
+      const packets = frame.channels[channelName];
+      if (!Array.isArray(packets)) continue;
+      const payloadMessages = packets.length;
+      for (let messageIndex = 0; messageIndex < payloadMessages; messageIndex++) {
+        // Looked up for every packet, as handlers may unsubscribe (or resubscribe) while the frame is dispatched
+        const channel = channels.get(channelName);
+        if (channel === undefined) continue;
+        const packet = packets[messageIndex];
+        // Same iteration rules as forEach: the length is fixed upfront, and removed handlers are skipped
+        const handlers = channel.handlers;
+        const numHandlers = handlers.length;
+        for (let h = 0; h < numHandlers; h++) {
+          if (!(h in handlers)) continue;
+          // Called detached from the array, so that `this` stays undefined in handlers
+          const handler = handlers[h];
+          handler(
+            (params.json ? packet : decodeBinary(packet)),
+            {
+              client: instance,
+              frame: {
+                channel: channelName,
+                id: frame.frameId,
+                messageIndex,
+                payloadBytes: frameEvent.payloadBytes,
+                payloadMessages,
               },
-            ));
-          }
-        });
-      });
+            },
+          );
+        }
+      }
     }
   }
 
@@ -97,14 +135,14 @@ export function Client(params: ClientConfig, emitter: EventEmitter, socket?: any
     setTimeout(() => emitter.emit('disconnect'), 0);
   }
 
-  function write(channelName: string, message: Serializable): void {
+  function write(channelName: string | number, message: Serializable): void {
     // The routine receives the original message, so that binary payload sizes can be measured
     const original = message;
     if (params.json !== true) {
       message = encodeBinary(toBytes(message));
     }
 
-    _resolveChannel(channelName).packets.push(message);
+    _resolveChannel(_channelKey(channelName)).packets.push(message);
     routine.add(original);
   }
 
@@ -114,26 +152,29 @@ export function Client(params: ClientConfig, emitter: EventEmitter, socket?: any
     if (connected > 1) setTimeout(() => transport.disconnect(socket), 0);
   }
 
-  function subscribe(channelName: string, handler: (msg: any, context: Context) => void): void {
+  function subscribe(channelName: string | number, handler: (msg: any, context: Context) => void): void {
     if (!handler || typeof handler !== 'function') throw new Error(`Subscribe handler is not a function: ${String(handler)}`);
-    _resolveChannel(channelName).handlers.push(handler);
+    _resolveChannel(_channelKey(channelName)).handlers.push(handler);
   }
 
-  function unsubscribe(channelName: string, handler?: (msg: any, context: Context) => void): void {
-    if (!(channelName in channels)) return;
+  function unsubscribe(channelName: string | number, handler?: (msg: any, context: Context) => void): void {
+    const key = _channelKey(channelName);
+    const channel = channels.get(key);
+    if (channel === undefined) return;
     if (handler) {
-      const index = channels[channelName].handlers.indexOf(handler);
-      if (index > -1) channels[channelName].handlers.splice(index, 1);
+      const index = channel.handlers.indexOf(handler);
+      if (index > -1) channel.handlers.splice(index, 1);
     }
-    else channels[channelName].handlers = [];
+    else channel.handlers = [];
 
-    if (channels[channelName].handlers.length === 0 && channels[channelName].packets.length === 0) delete channels[channelName];
+    if (channel.handlers.length === 0 && channel.packets.length === 0) channels.delete(key);
   }
 
-  emitter.on('connect', _handleConnect);
-  emitter.on('disconnected', _handleDisconnect);
-  emitter.on('error', _handleError);
-  emitter.on('frame', _handleRequest);
+  // Internal handlers are called directly, without allocating and dispatching an Event
+  emitter._onInternal('connect', _handleConnect);
+  emitter._onInternal('disconnected', _handleDisconnect);
+  emitter._onInternal('error', _handleError);
+  emitter._onInternal('frame', _handleRequest);
 
   if (!socket && !params.socket) log(`connecting to ${params.host}:${params.port}`);
   socket = transport.connect(socket || params.socket);

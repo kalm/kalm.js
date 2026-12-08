@@ -23,6 +23,8 @@ type CacheEntry = {
   client: Client
   handle: UDPSocketHandle
   data: Buffer[]
+  /** Whether an emitFrames call is already scheduled for this peer */
+  scheduled?: boolean
 };
 
 function _parse(data: Buffer, emitter: { emit: (evt: string, payload: any) => any }): RawFrame | undefined {
@@ -57,11 +59,19 @@ export default function udp({ type = 'udp4', localAddr, reuseAddr = false, reuse
         if (clientCache[key] && clientCache[key].client === client) delete clientCache[key];
       });
 
+      scheduleFrames(key);
+    }
+
+    function scheduleFrames(key: string): void {
+      const entry = clientCache[key];
+      if (!entry || entry.scheduled) return;
+      entry.scheduled = true;
       setImmediate(() => emitFrames(key));
     }
 
     function emitFrames(key) {
       const entry = clientCache[key];
+      if (entry) entry.scheduled = false;
       if (entry && entry.client) {
         for (let i = 0; i < entry.data.length; i++) {
           const body = _parse(entry.data[i], entry.client);
@@ -80,13 +90,14 @@ export default function udp({ type = 'udp4', localAddr, reuseAddr = false, reuse
 
     function send(handle: UDPSocketHandle, payload: RawFrame | string): void {
       if (!handle) return;
-      const payloadBytes = JSON.stringify(payload);
-      if (Buffer.byteLength(payloadBytes, 'utf-8') >= 16384) {
-        emitter.emit('error', new Error(`UDP Cannot send packets larger than 16384 bytes, tried to send ${Buffer.byteLength(payloadBytes, 'utf-8')} bytes`));
+      // Encoded once, both to measure the packet and to send it
+      const encoded = Buffer.from(JSON.stringify(payload), 'utf8');
+      if (encoded.length >= 16384) {
+        emitter.emit('error', new Error(`UDP Cannot send packets larger than 16384 bytes, tried to send ${encoded.length} bytes`));
         return;
       }
       if (handle.socket) {
-        handle.socket.send(payloadBytes, handle.port, handle.host);
+        handle.socket.send(encoded, handle.port, handle.host);
       }
       handle._isActive = true;
     }
@@ -177,7 +188,7 @@ export default function udp({ type = 'udp4', localAddr, reuseAddr = false, reuse
       if (data) {
         clientCache[key].handle._isActive = true;
         clientCache[key].data.push(data);
-        setImmediate(() => emitFrames(key));
+        scheduleFrames(key);
       }
     }
 

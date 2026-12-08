@@ -1,6 +1,8 @@
 import { WebSocket as WSClient, WebSocketServer } from 'ws';
 
 const nativeAPIExists = (typeof WebSocket !== 'undefined');
+const hasBuffer = (typeof Buffer === 'function' && typeof Buffer.byteLength === 'function');
+const decoder = new TextDecoder();
 
 type WSConfig = {
   cert?: string
@@ -34,6 +36,9 @@ function utf8Length(str: string): number {
   }
   return bytes;
 }
+
+/** Native byte counting where available, with a browser compatible fallback */
+const byteLength: (str: string) => number = hasBuffer ? str => Buffer.byteLength(str, 'utf8') : utf8Length;
 
 export default function ws({ cert, key, secure, socketTimeout = 30000, reusePort = false }: WSConfig = {}): KalmTransport {
   return function socket(params: ClientConfig, emitter: NodeJS.EventEmitter): Socket {
@@ -93,34 +98,46 @@ export default function ws({ cert, key, secure, socketTimeout = 30000, reusePort
       if (httpServer) httpServer.close();
     }
 
-    function _decode(evt): { text: string, bytes: number } {
-      const raw = (evt && evt.data !== undefined) ? evt.data : evt;
-      if (typeof raw === 'string') return { text: raw, bytes: utf8Length(raw) };
-      return { text: new TextDecoder().decode(raw), bytes: raw.byteLength };
+    function _handleMessage(connection: WSHandle, text: string, payloadBytes: number): void {
+      connection._isActive = true;
+      let body: RawFrame;
+      try {
+        body = JSON.parse(text);
+      }
+      catch (err) {
+        emitter.emit('error', new Error(`Unable to parse frame: ${err.message}`));
+        return;
+      }
+      emitter.emit('frame', { body, payloadBytes });
     }
 
     function connect(handle?: WSHandle): WSHandle {
       const protocol: string = ((!!secure) || (!!cert && !!key)) === true ? 'wss' : 'ws';
       const connection: WSHandle = handle || new (nativeAPIExists ? WebSocket : WSClient)(`${protocol}://${params.host}:${params.port}`);
-      connection.binaryType = 'arraybuffer';
       const evtType: string = nativeAPIExists ? 'addEventListener' : 'on';
       connection._queue = [];
       connection._timer = setInterval(() => checkTimeout(connection), socketTimeout);
       connection._isActive = false;
-      connection[evtType]('message', (evt) => {
-        connection._isActive = true;
-        let decoded: { text: string, bytes: number };
-        let body: RawFrame;
-        try {
-          decoded = _decode(evt);
-          body = JSON.parse(decoded.text);
-        }
-        catch (err) {
-          emitter.emit('error', new Error(`Unable to parse frame: ${err.message}`));
-          return;
-        }
-        emitter.emit('frame', { body, payloadBytes: decoded.bytes });
-      });
+      if (typeof (connection as any).on === 'function') {
+        // Node 'ws' sockets hand over the raw bytes, so the frame size is known without measuring the decoded string
+        (connection as any).on('message', (data) => {
+          if (Buffer.isBuffer(data)) _handleMessage(connection, data.toString('utf8'), data.length);
+          else if (Array.isArray(data)) {
+            const joined = Buffer.concat(data);
+            _handleMessage(connection, joined.toString('utf8'), joined.length);
+          }
+          else _handleMessage(connection, decoder.decode(data), data.byteLength);
+        });
+      }
+      else {
+        // Native WebSockets (browser, Node's global WebSocket)
+        connection.binaryType = 'arraybuffer';
+        connection.addEventListener('message', (evt) => {
+          const data = evt.data;
+          if (typeof data === 'string') _handleMessage(connection, data, byteLength(data));
+          else _handleMessage(connection, decoder.decode(data), data.byteLength);
+        });
+      }
       connection[evtType]('error', err => emitter.emit('error', err));
       connection[evtType]('close', () => {
         clearInterval(connection._timer);

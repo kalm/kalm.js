@@ -175,6 +175,8 @@ interface Server {
   off<k extends keyof ServerEventMap>(event: k, listener: ServerEventMap[k]): this
   addEventListener<k extends keyof ServerEventMap>(event: k, listener: (evt?: Event) => void): this
   removeEventListener<k extends keyof ServerEventMap>(event: k, listener: (evt?: Event) => void): this
+  /** Returns the number of listeners for a given event */
+  listenerCount<k extends keyof ServerEventMap>(event: k): number
 }
 
 /**
@@ -236,6 +238,8 @@ interface Client {
   off<k extends keyof ClientEventMap>(event: k, listener: ClientEventMap[k]): this
   addEventListener<k extends keyof ClientEventMap>(event: k, listener: (evt?: Event) => void): this
   removeEventListener<k extends keyof ClientEventMap>(event: k, listener: (evt?: Event) => void): this
+  /** Returns the number of listeners for a given event */
+  listenerCount<k extends keyof ClientEventMap>(event: k): number
 }
 
 declare module 'kalm' {

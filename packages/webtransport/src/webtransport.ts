@@ -16,57 +16,79 @@ type WebTransportHandle = {
   _isKilled?: boolean
 };
 
-/** Counts the utf8 bytes of a string without allocating (browser compatible, unlike Buffer.byteLength) */
-function utf8Length(str: string): number {
-  let bytes = str.length;
-  for (let i = 0; i < str.length; i++) {
-    const code = str.charCodeAt(i);
-    if (code < 0x80) continue;
-    if (code < 0x800) bytes += 1;
-    else if (code >= 0xd800 && code <= 0xdbff && i + 1 < str.length) {
-      // Surrogate pair: 4 bytes for 2 UTF-16 code units
-      bytes += 2;
-      i++;
-    }
-    else bytes += 2;
+const NEWLINE = 0x0a;
+// Decodes complete frames only, so a shared decoder does not need streaming mode
+const decoder = new TextDecoder('utf-8');
+
+/** Finds the next '\n\n' delimiter in a chunk */
+function indexOfDelimiter(chunk: Uint8Array, from: number): number {
+  let index = chunk.indexOf(NEWLINE, from);
+  while (index !== -1 && index + 1 < chunk.length) {
+    if (chunk[index + 1] === NEWLINE) return index;
+    index = chunk.indexOf(NEWLINE, index + 2);
   }
-  return bytes;
+  return -1;
 }
 
 /**
- * Splits a utf8 stream into '\n\n'-delimited frames.
+ * Splits a stream into '\n\n'-delimited frames.
+ * Works on bytes: a newline byte can't be part of a multi-byte utf8 character, so only complete frames are decoded,
+ * and their size is known without measuring the decoded string.
  * Only new chunks are scanned, and partial frames are joined once complete, so large frames are processed in linear time.
  */
-function createFrameParser(onFrame: (frame: string) => void): (chunk: string) => void {
-  const pending: string[] = [];
+function createFrameParser(onFrame: (frame: string, bytes: number) => void): (chunk: Uint8Array) => void {
+  const pending: Uint8Array[] = [];
+  let pendingBytes = 0;
 
-  function complete(lastPart: string): void {
-    let frame = lastPart;
-    if (pending.length > 0) {
-      pending.push(lastPart);
-      frame = pending.join('');
-      pending.length = 0;
+  function completePending(): void {
+    const bytes = pendingBytes;
+    let frame = pending[0];
+    if (pending.length > 1) {
+      frame = new Uint8Array(bytes);
+      let offset = 0;
+      for (let i = 0; i < pending.length; i++) {
+        frame.set(pending[i], offset);
+        offset += pending[i].length;
+      }
     }
-    if (frame !== '') onFrame(frame);
+    pending.length = 0;
+    pendingBytes = 0;
+    if (bytes > 0) onFrame(decoder.decode(frame), bytes);
   }
 
-  return function parse(chunk: string): void {
+  return function parse(chunk: Uint8Array): void {
     let start = 0;
     // The delimiter may be split across two chunks
-    if (chunk[0] === '\n' && pending.length > 0 && pending[pending.length - 1].endsWith('\n')) {
-      const last = pending.pop();
-      complete(last.substring(0, last.length - 1));
-      start = 1;
+    if (chunk[0] === NEWLINE && pendingBytes > 0) {
+      const last = pending[pending.length - 1];
+      if (last[last.length - 1] === NEWLINE) {
+        pending[pending.length - 1] = last.subarray(0, last.length - 1);
+        pendingBytes--;
+        completePending();
+        start = 1;
+      }
     }
 
-    let end = chunk.indexOf('\n\n', start);
+    let end = indexOfDelimiter(chunk, start);
     while (end !== -1) {
-      complete(chunk.substring(start, end));
+      if (pendingBytes > 0) {
+        if (end > start) {
+          pending.push(chunk.subarray(start, end));
+          pendingBytes += end - start;
+        }
+        completePending();
+      }
+      // Common case: the whole frame is in this chunk, decode it in place
+      else if (end > start) onFrame(decoder.decode(chunk.subarray(start, end)), end - start);
       start = end + 2;
-      end = chunk.indexOf('\n\n', start);
+      end = indexOfDelimiter(chunk, start);
     }
 
-    if (start < chunk.length) pending.push(start === 0 ? chunk : chunk.substring(start));
+    if (start < chunk.length) {
+      const rest = (start === 0) ? chunk : chunk.subarray(start);
+      pending.push(rest);
+      pendingBytes += rest.length;
+    }
   };
 }
 
@@ -107,21 +129,14 @@ export default function webtransport({ cert, key, secret, socketTimeout = 30000,
         sessionReader.closed.catch((e: any) => console.log('session reader closed with error!', e));
 
         while (!listener['isKilled']) {
-          console.log('sessionReader.read() - waiting for session...');
           const { done, value } = await sessionReader.read();
-          if (done) {
-            console.log('done! break loop.');
-            break;
-          }
+          if (done) break;
 
-          value.closed.then(() => {
-            console.log('Session closed successfully!');
-          }).catch((e: any) => {
+          value.closed.catch((e: any) => {
             console.log('Session closed with error! ' + e);
           });
 
           value.ready.then(() => {
-            console.log('session ready!', value);
             value.createBidirectionalStream().then(bd => emitter.emit('socket', { socket: bd }));
           });
         }
@@ -153,9 +168,7 @@ export default function webtransport({ cert, key, secret, socketTimeout = 30000,
       connection._isActive = true;
 
       const reader = connection.socket.readable.getReader();
-      // One decoder per stream, in streaming mode, so multi-byte characters split across chunks are preserved
-      const decoder = new TextDecoder('utf-8');
-      const parse = createFrameParser((frame) => {
+      const parse = createFrameParser((frame, payloadBytes) => {
         let body: RawFrame;
         try {
           body = JSON.parse(frame);
@@ -164,7 +177,7 @@ export default function webtransport({ cert, key, secret, socketTimeout = 30000,
           emitter.emit('error', new Error(`Unable to parse frame: ${err.message}`));
           return;
         }
-        emitter.emit('frame', { body, payloadBytes: utf8Length(frame) });
+        emitter.emit('frame', { body, payloadBytes });
       });
 
       reader.closed.catch((err: any) => emitter.emit('error', err));
@@ -175,9 +188,7 @@ export default function webtransport({ cert, key, secret, socketTimeout = 30000,
           break;
         }
 
-        console.log('got value!', value);
-        // value is a Uint8Array.
-        parse(decoder.decode(value, { stream: true }));
+        parse(value);
         connection._isActive = true;
       }
 

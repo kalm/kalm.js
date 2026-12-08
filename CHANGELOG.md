@@ -23,6 +23,7 @@ commit [#](https://github.com/kalm/kalm.js/commits)
 - Routines can expose an optional `stop` method to release their timers when a client is destroyed or disconnected.
 - Added a `reusePort` option to the TCP, UDP and WebSocket transports, to let multiple processes listen on the same port (Node 22.12+, platform dependent).
 - The IPC transport removes stale socket files on startup and uses named pipes by default on Windows.
+- Clients and servers expose a `listenerCount(event)` method. Events without listeners are no longer dispatched.
 
 ### Bug fixes
 
@@ -35,7 +36,7 @@ commit [#](https://github.com/kalm/kalm.js/commits)
 - Fixed the `realtime` routine configuration object, which was defined at the wrong level.
 - Exported the `manual` routine, which can now flush multiple clients (ex: all of a server's clients).
 - Fixed `off`/`removeListener` not removing listeners. `on`, `once` and `off` now return the emitter.
-- Fixed TCP and IPC idle timeouts not disconnecting outgoing clients.
+- Fixed TCP and IPC idle timeouts not disconnecting outgoing clients. Idle connections now close between `socketTimeout` and 1.5x `socketTimeout` without activity.
 - Fixed multi-byte characters split across TCP/IPC chunks being corrupted.
 - Fixed the WebSocket transport leaking an interval per connection, crashing on a null handle and double-serializing queued messages.
 - Fixed secure WebSocket servers, and remote address detection for WebSocket clients.
