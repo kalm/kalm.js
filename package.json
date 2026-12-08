@@ -1,17 +1,19 @@
 {
   "name": "kalm.js",
   "private": true,
-  "version": "8.2.1",
+  "version": "9.0.0",
+  "type": "module",
   "description": "The socket optimizer",
   "main": "packages/kalm/dist/kalm.js",
   "scripts": {
     "lint": "eslint .",
     "lint:fix": "eslint . --fix",
     "test": "npm run test --workspaces --if-present && npm run test:integration",
-    "test:integration": "NODE_OPTIONS=\"$NODE_OPTIONS --experimental-vm-modules\" jest ./tests/integration --forceExit",
+    "test:integration": "node --experimental-strip-types --test --test-force-exit tests/integration/**/*.spec.ts",
     "build": "npm run build --workspaces --if-present",
     "clean": "npm run clean --workspaces --if-present",
-    "bench": "tsx ./scripts/benchmarks"
+    "bench": "node ./scripts/benchmarks/index.ts",
+    "prepare": "husky"
   },
   "funding": {
     "type": "Open Collective",
@@ -19,60 +21,41 @@
   },
   "repository": {
     "type": "git",
-    "url": "ssh://git@github.com/kalm/kalm.js.git",
-    "directory": "packages/kalm"
+    "url": "git+https://github.com/kalm/kalm.js.git"
   },
   "author": "frederic charette <fredericcharette@gmail.com>",
   "license": "Apache-2.0",
   "bugs": {
-    "url": "https://github.com/kalm/kalm-js/issues"
+    "url": "https://github.com/kalm/kalm.js/issues"
   },
   "homepage": "https://kalm.js.org",
   "contributors": [
     "frederic charette <fredericcharette@gmail.com>"
   ],
-  "typings": "./types.d.ts",
+  "typings": "./packages/kalm/types.d.ts",
   "workspaces": [
     "packages/*"
   ],
-  "husky": {
-    "hooks": {
-      "pre-commit": "npm run lint"
-    }
-  },
-  "jest": {
-    "preset": "ts-jest",
-    "testEnvironment": "node",
-    "transform": {
-      "^.+\\.tsx?$": [
-        "ts-jest",
-        {
-          "diagnostics": false
-        }
-      ]
+  "overrides": {
+    "typescript-eslint": {
+      "typescript": "^6.0.0"
     }
   },
   "devDependencies": {
-    "@rollup/plugin-commonjs": "^29.0.0",
-    "@rollup/plugin-node-resolve": "^16.0.0",
-    "@rollup/plugin-sucrase": "^5.0.0",
+    "@rollup/plugin-sucrase": "^5.1.0",
     "@rollup/plugin-typescript": "^12.3.0",
-    "@stylistic/eslint-plugin": "^5.6.0",
-    "@types/jest": "^30.0.0",
-    "@types/node": "^25.0.0",
-    "eslint": "^9.39.0",
-    "eslint-plugin-jest": "^29.12.0",
+    "@stylistic/eslint-plugin": "^6.1.0",
+    "@types/node": "^26.6.0",
+    "eslint": "^10.16.0",
     "husky": "^9.1.0",
-    "jest": "^30.2.0",
-    "rollup": "^4.55.0",
+    "rollup": "^4.70.0",
+    "rollup-plugin-node-externals": "^9.0.0",
     "rollup-plugin-polyfill-node": "^0.13.0",
-    "snappy": "^7.3.0",
+    "snappy": "^7.4.0",
     "socket.io": "^4.8.0",
     "socket.io-client": "^4.8.0",
-    "ts-jest": "^29.4.0",
-    "tsx": "^4.21.0",
-    "typescript": "^5.9.0",
-    "typescript-eslint": "^8.52.0",
-    "ws": "^8.19.0"
+    "typescript": "^6.0.0",
+    "typescript-eslint": "^8.75.0",
+    "ws": "^8.23.0"
   }
 }

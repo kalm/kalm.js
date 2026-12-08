@@ -1,12 +1,13 @@
 {
   "name": "@kalm/udp",
-  "version": "8.2.0",
+  "version": "9.0.0",
   "description": "UDP transport for Kalm",
+  "type": "module",
   "main": "dist/udp.js",
   "scripts": {
     "build": "npm run clean && rollup -c rollup.config.mjs",
     "clean": "rm -rf ./dist/*",
-    "test": "jest ./tests",
+    "test": "node --experimental-strip-types --test tests/**/*.spec.ts",
     "prepublishOnly": "npm run build && cp ../../LICENSE ./LICENSE"
   },
   "funding": {
@@ -14,11 +15,12 @@
     "url": "https://opencollective.com/kalm"
   },
   "engines": {
-    "node": ">=20"
+    "node": ">=22"
   },
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/kalm/kalm-js.git"
+    "url": "git+https://github.com/kalm/kalm.js.git",
+    "directory": "packages/udp"
   },
   "keywords": [
     "framework",
@@ -33,7 +35,7 @@
   "author": "frederic charette <fredericcharette@gmail.com>",
   "license": "Apache-2.0",
   "bugs": {
-    "url": "https://github.com/kalm/kalm-js/issues"
+    "url": "https://github.com/kalm/kalm.js/issues"
   },
   "homepage": "https://kalm.js.org",
   "contributors": [
@@ -41,15 +43,5 @@
   ],
   "browser": {
     "dgram": false
-  },
-  "jest": {
-    "preset": "ts-jest",
-    "testEnvironment": "node",
-    "transform": {
-      "^.+\\.tsx?$": [
-      "ts-jest", {
-        "diagnostics": false
-      }]
-    }
   }
 }

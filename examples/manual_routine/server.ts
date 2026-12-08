@@ -3,10 +3,10 @@ import ws from '@kalm/ws';
 
 /**
  * Creates a kalm server that uses the Websocket transport.
- * It is bound to local IP 0.0.0.0 and listens on port 3938.
+ * It is bound to local IP 127.0.0.1 and listens on port 3938.
  *
  * The manual routine needs to be constructed first in order to get access to the `flush` method.
- * This can be an option if you have a seperate system to manage server ticks.
+ * This can be an option if you have a separate system to manage server ticks.
  */
 const { flush, queue } = routines.manual();
 
@@ -14,7 +14,7 @@ const provider = listen({
   transport: ws(),
   port: 3938,
   routine: queue,
-  host: '0.0.0.0',
+  host: '127.0.0.1',
 });
 
 /**

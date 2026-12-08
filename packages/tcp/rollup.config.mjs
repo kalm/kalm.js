@@ -12,6 +12,6 @@ export default {
   output: {
     file: 'dist/tcp.js',
     name: 'tcp',
-    format: 'umd',
+    format: 'es',
   },
 };
