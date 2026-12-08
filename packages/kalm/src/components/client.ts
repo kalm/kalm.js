@@ -65,7 +65,11 @@ export function Client(params: ClientConfig, emitter: EventEmitter, socket?: any
     for (const channel of channels.values()) {
       if (channel.packets.length > 0) {
         hasPackets = true;
-        payload.channels[channel.name] = channel.packets;
+        // Assigning "__proto__" would replace the object's prototype rather than add a channel
+        if (channel.name === '__proto__') {
+          Object.defineProperty(payload.channels, channel.name, { value: channel.packets, enumerable: true, writable: true, configurable: true });
+        }
+        else payload.channels[channel.name] = channel.packets;
       }
     }
 

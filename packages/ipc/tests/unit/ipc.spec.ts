@@ -2,6 +2,7 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import ipc from '../../src/ipc.ts';
 import { EventEmitter } from '../../../kalm/src/utils/events.ts';
+import { describeStreamTransport } from '../../../../tests/shared/stream-transport.ts';
 
 describe('IPC transport', () => {
   it('basic setup', () => {
@@ -43,3 +44,5 @@ describe('IPC transport', () => {
     });
   });
 });
+
+describeStreamTransport('IPC', ipc);

@@ -28,7 +28,7 @@ commit [#](https://github.com/kalm/kalm.js/commits)
 ### Bug fixes
 
 - Malformed frames no longer crash the process; they emit an `error` event instead.
-- Channel names matching `Object.prototype` properties (ex: `toString`) no longer crash clients.
+- Channel names matching `Object.prototype` properties (ex: `toString`) no longer crash clients, and messages sent on a `__proto__` channel are no longer dropped.
 - Server-side clients are now properly disconnected on `destroy` and `server.stop()`.
 - Fixed routine timers leaking on connect/listen validation and after clients are destroyed.
 - Fixed the `dynamic` routine leaving a packet unsent when reaching its bytes threshold.

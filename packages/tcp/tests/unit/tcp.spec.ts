@@ -1,6 +1,7 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { EventEmitter } from '../../../kalm/src/utils/events.ts';
+import { describeStreamTransport } from '../../../../tests/shared/stream-transport.ts';
 import tcp from '../../src/tcp.ts';
 
 describe('TCP transport', () => {
@@ -43,3 +44,5 @@ describe('TCP transport', () => {
     });
   });
 });
+
+describeStreamTransport('TCP', tcp);
