@@ -44,18 +44,18 @@
   "devDependencies": {
     "@rollup/plugin-sucrase": "^5.1.0",
     "@rollup/plugin-typescript": "^12.3.0",
-    "@stylistic/eslint-plugin": "^5.10.0",
-    "@types/node": "^25.5.0",
-    "eslint": "^10.1.0",
+    "@stylistic/eslint-plugin": "^6.1.0",
+    "@types/node": "^26.6.0",
+    "eslint": "^10.16.0",
     "husky": "^9.1.0",
-    "rollup": "^4.60.0",
-    "rollup-plugin-node-externals": "^8.0.0",
+    "rollup": "^4.70.0",
+    "rollup-plugin-node-externals": "^9.0.0",
     "rollup-plugin-polyfill-node": "^0.13.0",
-    "snappy": "^7.3.0",
+    "snappy": "^7.4.0",
     "socket.io": "^4.8.0",
     "socket.io-client": "^4.8.0",
     "typescript": "^6.0.0",
-    "typescript-eslint": "^8.57.0",
-    "ws": "^8.20.0"
+    "typescript-eslint": "^8.75.0",
+    "ws": "^8.23.0"
   }
 }

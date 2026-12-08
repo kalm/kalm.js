@@ -46,8 +46,8 @@
     "frederic charette <fredericcharette@gmail.com>"
   ],
   "dependencies": {
-    "@fails-components/webtransport": "^1.5.3",
-    "@fails-components/webtransport-transport-http3-quiche": "^1.5.3"
+    "@fails-components/webtransport": "^1.6.0",
+    "@fails-components/webtransport-transport-http3-quiche": "^1.6.0"
   },
   "devDependencies": {
     "node-forge": "^1.4.0"
